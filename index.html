@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Online Snake 1.0.4 (2-4 Players)</title>
+  <title>Online Snake 1.0.6 (2-4 Players)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * {
@@ -83,7 +83,9 @@
       cursor: pointer;
       background-color: #4ade80;
       color: #121212;
-      transition: opacity 0.2s;
+      transition: opacity 0.2s, transform 0.08s;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     button:hover:not(:disabled) {
@@ -187,16 +189,66 @@
       align-items: center;
     }
 
+    /* Mobile 4-Button D-Pad Control Panel */
+    #dpad-panel {
+      display: grid;
+      grid-template-columns: repeat(3, 64px);
+      grid-template-rows: repeat(3, 56px);
+      gap: 8px;
+      justify-content: center;
+      align-items: center;
+      margin-top: 14px;
+      touch-action: manipulation;
+    }
+
+    .dpad-btn {
+      width: 64px;
+      height: 56px;
+      padding: 0;
+      font-size: 1.4rem;
+      border-radius: 10px;
+      background-color: #262626;
+      color: #ffffff;
+      border: 2px solid #444;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      touch-action: manipulation;
+    }
+
+    .dpad-btn:active {
+      background-color: #4ade80;
+      color: #121212;
+      border-color: #4ade80;
+      transform: scale(0.95);
+    }
+
+    #btn-up { grid-column: 2; grid-row: 1; }
+    #btn-left { grid-column: 1; grid-row: 2; }
+    #btn-right { grid-column: 3; grid-row: 2; }
+    #btn-down { grid-column: 2; grid-row: 3; }
+
+    .dpad-center {
+      grid-column: 2;
+      grid-row: 2;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #1a1a1a;
+      border: 2px solid #333;
+      margin: auto;
+    }
+
     .mobile-hint {
       color: #888;
       font-size: 0.8rem;
-      margin-top: 6px;
+      margin-top: 8px;
     }
   </style>
 </head>
 <body>
 
-  <div class="version">Online Snake 1.0.4</div>
+  <div class="version">Online Snake 1.0.6</div>
   <h1>ONLINE SNAKE</h1>
 
   <!-- SCREEN 1: MENU & CUSTOMIZATION -->
@@ -244,7 +296,17 @@
   <div id="game-screen" class="hidden" style="display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 500px;">
     <div id="scoreboard"></div>
     <canvas id="game-canvas" width="500" height="500"></canvas>
-    <div class="mobile-hint">Desktop: Arrow Keys / WASD &bull; Mobile: Swipe or Tap board direction</div>
+
+    <!-- 4-Button Directional Control Panel -->
+    <div id="dpad-panel" aria-label="Directional Controls">
+      <button type="button" id="btn-up" class="dpad-btn" aria-label="Up">&#9650;</button>
+      <button type="button" id="btn-left" class="dpad-btn" aria-label="Left">&#9664;</button>
+      <div class="dpad-center"></div>
+      <button type="button" id="btn-right" class="dpad-btn" aria-label="Right">&#9654;</button>
+      <button type="button" id="btn-down" class="dpad-btn" aria-label="Down">&#9660;</button>
+    </div>
+
+    <div class="mobile-hint">Speed: 2.5 BPS (1 square per beat) &bull; D-Pad, Swipe, or Arrow/WASD</div>
     <p id="round-banner" style="font-weight: bold; font-size: 1.1rem; min-height: 24px; margin: 10px 0;"></p>
     <div class="row">
       <button id="restart-btn" class="hidden">Start next round</button>
@@ -257,6 +319,10 @@
     const GRID_SIZE = 25;
     const TILE_SIZE = 20;
     const ROOM_PREFIX = 'online-snake-room-';
+
+    // 2.5 BPS = 2.5 Beats Per Second = 1 square every 400ms
+    const BPS = 2.5;
+    const BEAT_INTERVAL_MS = 1000 / BPS; // 400ms
 
     // 4 Corner Spawns: [Top-Left, Bottom-Right, Top-Right, Bottom-Left]
     const SPAWNS = [
@@ -274,6 +340,7 @@
     let players = [];
     let food = { x: 12, y: 12 };
     let gameLoop = null;
+    let beatPulse = 0; // 0 to 1 decaying visual pulse synced to each 2.5 BPS step
     let gameState = 'MENU';
 
     const menuScreen = document.getElementById('menu-screen');
@@ -316,6 +383,23 @@
         name: rawName || 'Player',
         color: document.getElementById('snake-color').value
       };
+    }
+
+    // Visual pulse triggered on every 2.5 BPS snake step
+    function triggerBeatPulse() {
+      beatPulse = 1.0;
+      const decayStep = () => {
+        if (gameState !== 'PLAYING' && gameState !== 'ROUND_OVER') return;
+        renderGame();
+        if (beatPulse > 0.02) {
+          beatPulse *= 0.84;
+          requestAnimationFrame(decayStep);
+        } else {
+          beatPulse = 0;
+          renderGame();
+        }
+      };
+      requestAnimationFrame(decayStep);
     }
 
     // --- HOST FLOW WITH 6-DIGIT ROOM ID ---
@@ -504,11 +588,11 @@
             roundBanner.textContent = '';
             restartBtn.classList.add('hidden');
             showScreen('GAME');
-            renderGame();
+            triggerBeatPulse();
           } else if (data.type === 'STATE_UPDATE') {
             players = data.players;
             food = data.food;
-            renderGame();
+            triggerBeatPulse();
           } else if (data.type === 'ROUND_OVER') {
             players = data.players;
             gameState = 'ROUND_OVER';
@@ -565,7 +649,7 @@
       }
     }
 
-    // --- GAME LOGIC (HOST AUTHORITATIVE) ---
+    // --- GAME LOGIC: 1 SQUARE EVERY 2.5 BPS (400ms) ---
     startBtn.addEventListener('click', startRound);
     restartBtn.addEventListener('click', startRound);
 
@@ -591,10 +675,10 @@
       showScreen('GAME');
 
       broadcast({ type: 'GAME_START', players, food });
-      renderGame();
+      triggerBeatPulse();
 
       clearInterval(gameLoop);
-      gameLoop = setInterval(tick, 130);
+      gameLoop = setInterval(tick, BEAT_INTERVAL_MS);
     }
 
     function tick() {
@@ -655,7 +739,7 @@
       }
 
       broadcast({ type: 'STATE_UPDATE', players, food });
-      renderGame();
+      triggerBeatPulse();
     }
 
     function spawnFood() {
@@ -686,6 +770,22 @@
       }
     }
 
+    // --- 4-BUTTON D-PAD CONTROL PANEL ---
+    function bindDpadButton(elementId, dx, dy) {
+      const btn = document.getElementById(elementId);
+      const trigger = (e) => {
+        e.preventDefault();
+        sendMyDirection(dx, dy);
+      };
+      btn.addEventListener('touchstart', trigger, { passive: false });
+      btn.addEventListener('mousedown', trigger);
+    }
+
+    bindDpadButton('btn-up', 0, -1);
+    bindDpadButton('btn-down', 0, 1);
+    bindDpadButton('btn-left', -1, 0);
+    bindDpadButton('btn-right', 1, 0);
+
     // --- DESKTOP KEYBOARD CONTROLS ---
     window.addEventListener('keydown', (e) => {
       if (gameState !== 'PLAYING') return;
@@ -701,7 +801,7 @@
       sendMyDirection(dx, dy);
     });
 
-    // --- MOBILE TOUCH (SWIPE & TAP) CONTROLS ---
+    // --- CANVAS SWIPE GESTURE SUPPORT ---
     let touchStartX = 0;
     let touchStartY = 0;
     const SWIPE_THRESHOLD = 20;
@@ -726,44 +826,60 @@
       const deltaX = touch.clientX - touchStartX;
       const deltaY = touch.clientY - touchStartY;
 
-      // 1. Swipe gesture if finger moved past threshold
       if (Math.abs(deltaX) > SWIPE_THRESHOLD || Math.abs(deltaY) > SWIPE_THRESHOLD) {
         if (Math.abs(deltaX) > Math.abs(deltaY)) {
           sendMyDirection(deltaX > 0 ? 1 : -1, 0);
         } else {
           sendMyDirection(0, deltaY > 0 ? 1 : -1);
         }
-        return;
-      }
-
-      // 2. Tap gesture: move toward tapped quadrant/direction relative to snake head (or board center)
-      const rect = canvas.getBoundingClientRect();
-      const tapGridX = ((touch.clientX - rect.left) / rect.width) * GRID_SIZE;
-      const tapGridY = ((touch.clientY - rect.top) / rect.height) * GRID_SIZE;
-
-      const me = players.find(p => p.id === myId);
-      const refX = (me && me.alive && me.body.length > 0) ? me.body[0].x + 0.5 : GRID_SIZE / 2;
-      const refY = (me && me.alive && me.body.length > 0) ? me.body[0].y + 0.5 : GRID_SIZE / 2;
-
-      const diffX = tapGridX - refX;
-      const diffY = tapGridY - refY;
-
-      if (Math.abs(diffX) > Math.abs(diffY)) {
-        sendMyDirection(diffX > 0 ? 1 : -1, 0);
-      } else {
-        sendMyDirection(0, diffY > 0 ? 1 : -1);
       }
     }, { passive: false });
 
-    // --- RENDERING ---
+    // --- HELPER: CONTRASTING GRID COLOR FOR ANY BACKGROUND ---
+    function getContrastGridColor(hexColor, alpha) {
+      const clean = hexColor.replace('#', '');
+      const r = parseInt(clean.substring(0, 2), 16) || 0;
+      const g = parseInt(clean.substring(2, 4), 16) || 0;
+      const b = parseInt(clean.substring(4, 6), 16) || 0;
+      const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+      return brightness > 128
+        ? `rgba(0, 0, 0, ${alpha})`
+        : `rgba(255, 255, 255, ${alpha})`;
+    }
+
+    // --- RENDERING WITH GRID & 2.5 BPS STEP PULSE ---
     function renderGame() {
       const bgColor = document.getElementById('bg-color').value;
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(food.x * TILE_SIZE + 2, food.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      // Draw full grid overlay synced to each 2.5 BPS step
+      const baseAlpha = 0.14;
+      const pulseAlpha = baseAlpha + beatPulse * 0.22;
+      ctx.strokeStyle = getContrastGridColor(bgColor, pulseAlpha.toFixed(3));
+      ctx.lineWidth = 1 + beatPulse * 1.1;
 
+      ctx.beginPath();
+      for (let i = 1; i < GRID_SIZE; i++) {
+        const pos = i * TILE_SIZE;
+        ctx.moveTo(pos, 0);
+        ctx.lineTo(pos, canvas.height);
+        ctx.moveTo(0, pos);
+        ctx.lineTo(canvas.width, pos);
+      }
+      ctx.stroke();
+
+      // Draw Food
+      const foodInset = 2 - beatPulse * 1.0;
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(
+        food.x * TILE_SIZE + foodInset,
+        food.y * TILE_SIZE + foodInset,
+        TILE_SIZE - foodInset * 2,
+        TILE_SIZE - foodInset * 2
+      );
+
+      // Draw Snakes
       players.forEach(p => {
         if (!p.alive) return;
         p.body.forEach((seg, idx) => {
@@ -789,6 +905,7 @@
 
     function leaveAll() {
       clearInterval(gameLoop);
+      beatPulse = 0;
       if (peer) {
         peer.destroy();
         peer = null;
