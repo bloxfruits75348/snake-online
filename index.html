@@ -1,214 +1,689 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Online Snake 1.0.0</title>
-<!-- PeerJS connects the two devices to each other (needs internet) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-<style>
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin: 0; padding: 12px; background: #090720; color: #fff; font: 16px monospace; text-align: center; }  /* page background and text */
-h1 { color: #39ff6a; margin: 8px 0; }  /* title color */
-button, input, select { font: inherit; padding: 12px; margin: 4px; border-radius: 10px; }
-button { background: linear-gradient(135deg,#2563eb,#1e3a8a); color: #fff; border: 2px solid #38bdf8; }  /* all buttons (blue) */
-button:disabled { opacity: .5; }
-input { width: 9em; text-transform: uppercase; text-align: center; }
-canvas { display: block; margin: 4px auto; border: 3px solid #2ff3ff; touch-action: none; }  /* board border (cyan) */
-#mine { width: min(96vw, 56vh); }   /* your board size */
-#theirs { width: min(48vw, 24vh); } /* other player's board size */
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Snake 1.0.3 (2-4 Players)</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: #121212;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 {
+      margin-bottom: 5px;
+      letter-spacing: 2px;
+      color: #4ade80;
+    }
+
+    .version {
+      color: #888;
+      font-size: 0.85rem;
+      margin-bottom: 20px;
+    }
+
+    .card {
+      background: #1e1e1e;
+      border: 1px solid #333;
+      border-radius: 10px;
+      padding: 20px;
+      width: 100%;
+      max-width: 460px;
+      text-align: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      margin: 12px 0;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"] {
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #444;
+      background: #2a2a2a;
+      color: #fff;
+      font-size: 1rem;
+    }
+
+    #join-id-input {
+      width: 170px;
+      text-align: center;
+      letter-spacing: 3px;
+      font-family: monospace;
+      font-size: 1.15rem;
+    }
+
+    button {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      background-color: #4ade80;
+      color: #121212;
+      transition: opacity 0.2s;
+    }
+
+    button:hover:not(:disabled) {
+      opacity: 0.85;
+    }
+
+    button:disabled {
+      background-color: #444;
+      color: #888;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background-color: #3b82f6;
+      color: #fff;
+    }
+
+    button.danger {
+      background-color: #ef4444;
+      color: #fff;
+    }
+
+    #room-code-box {
+      background: #2a2a2a;
+      padding: 12px;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 1.6rem;
+      font-weight: bold;
+      letter-spacing: 6px;
+      margin: 10px 0;
+      user-select: all;
+      border: 1px dashed #4ade80;
+      color: #4ade80;
+    }
+
+    #player-list {
+      list-style: none;
+      padding: 0;
+      margin: 15px 0;
+      text-align: left;
+    }
+
+    #player-list li {
+      background: #262626;
+      padding: 8px 12px;
+      margin-bottom: 6px;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .color-dot {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    canvas {
+      border: 3px solid #444;
+      border-radius: 6px;
+      margin-top: 10px;
+      display: block;
+    }
+
+    #scoreboard {
+      display: flex;
+      justify-content: space-around;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      width: 100%;
+      max-width: 500px;
+    }
+
+    .score-badge {
+      background: #1e1e1e;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid #333;
+      font-size: 0.9rem;
+    }
+  </style>
 </head>
 <body>
-<section id="lobby">
+
+  <div class="version">Online Snake 1.0.3</div>
   <h1>ONLINE SNAKE</h1>
-  <button id="host">Host a game</button>
-  <p>or join a friend:</p>
-  <input id="code" maxlength="5" placeholder="CODE" aria-label="Room code">
-  <button id="join">Join</button>
-</section>
-<p id="status" role="status"></p>
-<section id="game" hidden>
-  <label>Snake <select id="skin"></select></label>
-  <label>Background <select id="bg"></select></label>
-  <div id="them">Friend</div>
-  <canvas id="theirs" width="400" height="400"></canvas>
-  <canvas id="mine" width="400" height="400"></canvas>
-  <div id="you">You</div>
-  <button id="start" hidden>Start round</button>
-  <button onclick="location.reload()">Leave</button>
-  <p><small id="info"></small></p>
-</section>
-<script>
-const $ = id => document.getElementById(id);
-const N = 20, S = 20;
-const STEP = 160;          // GAME SPEED: milliseconds per step (smaller is faster)
-const PREFIX = 'snake-online-v1-';
-// SNAKE SKINS: [name, head color, body color] (looks only)
-const SKINS = [['Classic','#b6ff3c','#22c955'],['Blue','#8ac6ff','#1c6dd0'],['Red','#ff7b7b','#d91e36'],['Gold','#fff3a0','#ffb703'],['Purple','#d0a6ff','#7b2cbf'],['Pink','#ffc2dd','#e0559a']];
-// BACKGROUNDS: [name, tile color 1, tile color 2]
-const BGS = [['Neon','#0d1233','#10163c'],['Forest','#0f2e1c','#13381f'],['Ocean','#06334d','#083d5c'],['Lava','#2b0a05','#3a0f07'],['Candy','#4a1942','#571f4e']];
 
-let peer, conn, isHost = false, players = null, before = null, over = true, timer, stepAt = 0, ping = 0;
-const picks = [{skin:0,bg:0},{skin:1,bg:0}];   // 0 = host, 1 = guest
-const me = () => isHost ? 0 : 1;
-const say = text => $('status').textContent = text;
-const send = data => { if (conn && conn.open) conn.send(data); };
+  <!-- SCREEN 1: MENU & CUSTOMIZATION -->
+  <div id="menu-screen" class="card">
+    <div class="row">
+      <input type="text" id="player-name" placeholder="Your Name" maxlength="12" value="Player" />
+    </div>
 
-SKINS.forEach((s, i) => $('skin').add(new Option(s[0], i)));
-BGS.forEach((b, i) => $('bg').add(new Option(b[0], i)));
+    <div class="row">
+      <label>Snake: <input type="color" id="snake-color" value="#4ade80" /></label>
+      <label>Background: <input type="color" id="bg-color" value="#000000" /></label>
+    </div>
 
-// ---------- CONNECTING ----------
-function newPeer(id) {
-  if (!window.Peer) { say('Could not load the online library. Check your internet and reload.'); return null; }
-  const p = new Peer(id);
-  p.on('error', e => {
-    say(e.type == 'peer-unavailable' ? 'No room with that code.' : 'Connection problem (' + e.type + '). Reload and try again.');
-    $('host').disabled = $('join').disabled = false;
-  });
-  return p;
-}
-$('host').onclick = () => {
-  const code = Array.from({length:5}, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
-  isHost = true;
-  peer = newPeer(PREFIX + code);
-  if (!peer) return;
-  $('host').disabled = $('join').disabled = true;
-  say('Creating room...');
-  peer.on('open', () => say('Room code: ' + code + '. Waiting for your friend...'));
-  peer.on('connection', c => { if (conn) c.close(); else wire(c); });
-};
-$('join').onclick = () => {
-  const code = $('code').value.trim().toUpperCase();
-  if (code.length != 5) return say('Enter the 5 character code.');
-  isHost = false;
-  peer = newPeer();
-  if (!peer) return;
-  $('host').disabled = $('join').disabled = true;
-  say('Joining...');
-  peer.on('open', () => wire(peer.connect(PREFIX + code, {reliable: true})));
-};
-function wire(c) {
-  conn = c;
-  conn.on('open', () => {
-    $('lobby').hidden = true;
-    $('game').hidden = false;
-    $('start').hidden = !isHost;
-    $('skin').value = picks[me()].skin;
-    say(isHost ? 'Connected! Pick your look, then start.' : 'Connected! Pick your look. The host starts.');
-    send({t:'pick', ...picks[me()]});
-  });
-  conn.on('data', receive);
-  conn.on('close', () => { over = true; clearTimeout(timer); $('start').disabled = true; say('Your friend disconnected. Tap Leave to start again.'); });
-}
-function receive(m) {
-  if (m.t == 'pick' && SKINS[m.skin] && BGS[m.bg]) picks[1 - me()] = {skin: m.skin, bg: m.bg};
-  if (m.t == 'turn' && isHost) turn(1, m.x, m.y);
-  if (m.t == 'ping') send({t:'pong', at: m.at});
-  if (m.t == 'pong') ping = Math.round(performance.now() - m.at);
-  if (m.t == 'state' && !isHost) update(m);
-}
-function changeLook() {
-  picks[me()] = {skin: +$('skin').value, bg: +$('bg').value};
-  send({t:'pick', ...picks[me()]});
-}
-$('skin').onchange = $('bg').onchange = changeLook;
-setInterval(() => send({t:'ping', at: performance.now()}), 2000);
+    <hr style="border-color: #333; margin: 18px 0;" />
 
-// ---------- GAME RULES (the host runs these) ----------
-function food(p) {
-  do p.food = [Math.random() * N | 0, Math.random() * N | 0];
-  while (p.body.some(q => q + '' == p.food + ''));
-}
-$('start').onclick = () => {
-  const list = [0, 1].map(() => ({body: [[6,10],[5,10],[4,10]], dir: [1,0], queue: [], score: 0, dead: false}));
-  list.forEach(food);
-  clearTimeout(timer);
-  update({players: list, over: false});
-  send({t:'state', players: list, over: false});
-  timer = setTimeout(run, 1500);   // short pause before moving
-};
-function run() {
-  const list = structuredClone(players);
-  for (const p of list) {
-    if (p.dead) continue;
-    if (p.queue.length) p.dir = p.queue.shift();
-    const head = [p.body[0][0] + p.dir[0], p.body[0][1] + p.dir[1]];
-    const eat = head + '' == p.food + '';
-    const body = eat ? p.body : p.body.slice(0, -1);
-    if (head.some(v => v < 0 || v >= N) || body.some(q => q + '' == head + '')) { p.dead = true; continue; }
-    p.body.unshift(head);
-    if (eat) { p.score++; food(p); } else p.body.pop();
-  }
-  const done = list.filter(p => !p.dead).length < 2;   // last snake alive wins
-  update({players: list, over: done});
-  send({t:'state', players: list, over: done});
-  if (!done) timer = setTimeout(run, STEP);
-}
-function turn(who, x, y) {
-  if (over || !players || Math.abs(x) + Math.abs(y) !== 1) return;
-  const p = players[who], last = p.queue[p.queue.length - 1] || p.dir;
-  if (p.queue.length < 2 && !(x && last[0]) && !(y && last[1])) p.queue.push([x, y]);
-}
+    <button id="host-btn">Host a game (Up to 4)</button>
 
-// ---------- SCREEN ----------
-function update(m) {
-  before = players && !over ? players : m.players;
-  players = m.players;
-  over = m.over;
-  stepAt = performance.now();
-  $('start').disabled = !over;
-  $('skin').disabled = $('bg').disabled = !over;
-  const mine = players[me()], theirs = players[1 - me()];
-  $('you').textContent = 'You: ' + mine.score + (mine.dead ? ' (out)' : '');
-  $('them').textContent = 'Friend: ' + theirs.score + (theirs.dead ? ' (out)' : '');
-  if (!over) return say('');
-  const a = players.filter(p => !p.dead)[0];
-  const winner = a ? players.indexOf(a) : mine.score == theirs.score ? -1 : mine.score > theirs.score ? me() : 1 - me();
-  say(winner < 0 ? 'It\u2019s a draw!' : winner == me() ? 'You win!' : 'Your friend wins!');
-}
-// Draws 60 times a second and slides the snake between steps so it looks smooth
-function draw(canvas, who, slide) {
-  const c = canvas.getContext('2d');
-  const [, a, b] = BGS[picks[who].bg], [, head, body] = SKINS[picks[who].skin];
-  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { c.fillStyle = (x + y) % 2 ? a : b; c.fillRect(x * S, y * S, S, S); }
-  if (!players) return;
-  const p = players[who], old = before[who].body;
-  c.fillStyle = '#ff2e4d';   // FOOD color
-  c.fillRect(p.food[0] * S + 3, p.food[1] * S + 3, S - 6, S - 6);
-  for (let i = p.body.length - 1; i >= 0; i--) {
-    const to = p.body[i], from = old[i] || old[old.length - 1], k = p.dead ? 1 : slide;
-    c.fillStyle = i ? body : head;
-    c.fillRect((from[0] + (to[0] - from[0]) * k) * S + 1, (from[1] + (to[1] - from[1]) * k) * S + 1, S - 2, S - 2);
-  }
-}
-let frames = 0, since = performance.now(), fps = 0;
-(function frame(now) {
-  const slide = Math.max(0, Math.min(1, (now - stepAt) / STEP));
-  draw($('mine'), me(), slide);
-  draw($('theirs'), 1 - me(), slide);
-  frames++;
-  if (now - since >= 1000) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; $('info').textContent = fps + ' fps, delay ' + ping + ' ms'; }
-  requestAnimationFrame(frame);
-})(performance.now());
+    <p style="margin: 14px 0 8px; color: #aaa;">or join a friend:</p>
 
-// ---------- CONTROLS ----------
-function steer(x, y) { if (isHost) turn(0, x, y); else send({t:'turn', x, y}); }
-addEventListener('keydown', e => {
-  const d = {arrowup:[0,-1], w:[0,-1], arrowdown:[0,1], s:[0,1], arrowleft:[-1,0], a:[-1,0], arrowright:[1,0], d:[1,0]}[e.key.toLowerCase()];
-  if (d && !$('game').hidden) { e.preventDefault(); steer(...d); }
-});
-let touch = null;
-$('mine').onpointerdown = e => { touch = [e.clientX, e.clientY]; $('mine').setPointerCapture(e.pointerId); };
-$('mine').onpointermove = e => {
-  if (!touch) return;
-  const x = e.clientX - touch[0], y = e.clientY - touch[1];
-  if (Math.max(Math.abs(x), Math.abs(y)) < 22) return;
-  Math.abs(x) > Math.abs(y) ? steer(Math.sign(x), 0) : steer(0, Math.sign(y));
-  touch = [e.clientX, e.clientY];
-};
-$('mine').onpointerup = $('mine').onpointercancel = () => touch = null;
-</script>
+    <div class="row">
+      <input type="text" id="join-id-input" placeholder="000000" maxlength="6" inputmode="numeric" />
+      <button id="join-btn" class="secondary">Join</button>
+    </div>
+    <p id="menu-error" style="color: #ef4444; font-size: 0.9rem;"></p>
+  </div>
+
+  <!-- SCREEN 2: LOBBY (2-4 PLAYERS) -->
+  <div id="lobby-screen" class="card hidden">
+    <h3 id="lobby-title">Game Lobby</h3>
+    <div id="host-share-area" class="hidden">
+      <p style="font-size: 0.9rem; color: #ccc; margin-bottom: 4px;">Share this 6-digit Room ID with up to 3 friends:</p>
+      <div id="room-code-box">------</div>
+    </div>
+
+    <p id="lobby-status" style="color: #4ade80; font-weight: bold;">Players: 1 / 4</p>
+    <ul id="player-list"></ul>
+
+    <div class="row">
+      <button id="start-btn" disabled>Waiting for 1+ friend...</button>
+      <button id="leave-lobby-btn" class="danger">Leave</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 3: ACTIVE GAME -->
+  <div id="game-screen" class="hidden" style="display: flex; flex-direction: column; align-items: center;">
+    <div id="scoreboard"></div>
+    <canvas id="game-canvas" width="500" height="500"></canvas>
+    <p id="round-banner" style="font-weight: bold; font-size: 1.1rem; min-height: 24px; margin: 10px 0;"></p>
+    <div class="row">
+      <button id="restart-btn" class="hidden">Start next round</button>
+      <button id="leave-game-btn" class="danger">Leave</button>
+    </div>
+  </div>
+
+  <script>
+    const MAX_PLAYERS = 4;
+    const GRID_SIZE = 25;
+    const TILE_SIZE = 20;
+    const ROOM_PREFIX = 'online-snake-room-';
+
+    // 4 Corner Spawns: [Top-Left, Bottom-Right, Top-Right, Bottom-Left]
+    const SPAWNS = [
+      { x: 4, y: 4, dx: 1, dy: 0 },
+      { x: 20, y: 20, dx: -1, dy: 0 },
+      { x: 20, y: 4, dx: 0, dy: 1 },
+      { x: 4, y: 20, dx: 0, dy: -1 }
+    ];
+
+    let peer = null;
+    let isHost = false;
+    let myId = null;
+    let hostConn = null;
+    let guestConns = {};
+    let players = [];
+    let food = { x: 12, y: 12 };
+    let gameLoop = null;
+    let gameState = 'MENU';
+
+    const menuScreen = document.getElementById('menu-screen');
+    const lobbyScreen = document.getElementById('lobby-screen');
+    const gameScreen = document.getElementById('game-screen');
+    const menuError = document.getElementById('menu-error');
+    const roomCodeBox = document.getElementById('room-code-box');
+    const hostShareArea = document.getElementById('host-share-area');
+    const lobbyStatus = document.getElementById('lobby-status');
+    const playerListEl = document.getElementById('player-list');
+    const startBtn = document.getElementById('start-btn');
+    const restartBtn = document.getElementById('restart-btn');
+    const roundBanner = document.getElementById('round-banner');
+    const scoreboardEl = document.getElementById('scoreboard');
+    const joinIdInput = document.getElementById('join-id-input');
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // Keep join input strictly 6 digits
+    joinIdInput.addEventListener('input', () => {
+      joinIdInput.value = joinIdInput.value.replace(/\D/g, '').slice(0, 6);
+    });
+
+    function generateSixDigitCode() {
+      return Math.floor(100000 + Math.random() * 900000).toString();
+    }
+
+    function showScreen(screenName) {
+      menuScreen.classList.add('hidden');
+      lobbyScreen.classList.add('hidden');
+      gameScreen.classList.add('hidden');
+
+      if (screenName === 'MENU') menuScreen.classList.remove('hidden');
+      if (screenName === 'LOBBY') lobbyScreen.classList.remove('hidden');
+      if (screenName === 'GAME') gameScreen.classList.remove('hidden');
+    }
+
+    function getMyInfo() {
+      const rawName = document.getElementById('player-name').value.trim();
+      return {
+        name: rawName || 'Player',
+        color: document.getElementById('snake-color').value
+      };
+    }
+
+    // --- HOST FLOW WITH 6-DIGIT ROOM ID ---
+    function createHostPeer(attemptsLeft = 5) {
+      const shortCode = generateSixDigitCode();
+      const fullPeerId = ROOM_PREFIX + shortCode;
+      peer = new Peer(fullPeerId);
+
+      peer.on('open', (id) => {
+        myId = id;
+        const info = getMyInfo();
+        players = [{
+          id: myId,
+          name: info.name,
+          color: info.color,
+          isHost: true,
+          score: 0,
+          alive: true,
+          body: [],
+          dir: { x: 1, y: 0 },
+          nextDir: { x: 1, y: 0 }
+        }];
+
+        gameState = 'LOBBY';
+        hostShareArea.classList.remove('hidden');
+        roomCodeBox.textContent = shortCode;
+        showScreen('LOBBY');
+        updateLobbyUI();
+      });
+
+      peer.on('connection', (conn) => {
+        conn.on('open', () => {
+          if (players.length >= MAX_PLAYERS) {
+            conn.send({ type: 'ERROR', message: 'Room is full (4/4 players).' });
+            setTimeout(() => conn.close(), 200);
+            return;
+          }
+          if (gameState !== 'LOBBY') {
+            conn.send({ type: 'ERROR', message: 'Game already in progress.' });
+            setTimeout(() => conn.close(), 200);
+            return;
+          }
+
+          guestConns[conn.peer] = conn;
+
+          conn.on('data', (data) => handleHostReceive(conn.peer, data));
+          conn.on('close', () => handleGuestDisconnect(conn.peer));
+        });
+      });
+
+      peer.on('error', (err) => {
+        if (err.type === 'unavailable-id' && attemptsLeft > 1) {
+          peer.destroy();
+          createHostPeer(attemptsLeft - 1);
+        } else {
+          menuError.textContent = 'Connection error: ' + err.type;
+        }
+      });
+    }
+
+    document.getElementById('host-btn').addEventListener('click', () => {
+      menuError.textContent = 'Creating room...';
+      isHost = true;
+      createHostPeer();
+    });
+
+    function handleHostReceive(peerId, data) {
+      if (data.type === 'JOIN_INFO') {
+        if (players.length >= MAX_PLAYERS || gameState !== 'LOBBY') return;
+
+        players.push({
+          id: peerId,
+          name: data.name || 'Friend',
+          color: data.color || '#3b82f6',
+          isHost: false,
+          score: 0,
+          alive: true,
+          body: [],
+          dir: { x: 1, y: 0 },
+          nextDir: { x: 1, y: 0 }
+        });
+
+        broadcastLobby();
+      } else if (data.type === 'DIR') {
+        const p = players.find(pl => pl.id === peerId);
+        if (p && p.alive) {
+          applyDirection(p, data.dx, data.dy);
+        }
+      }
+    }
+
+    function handleGuestDisconnect(peerId) {
+      delete guestConns[peerId];
+      players = players.filter(p => p.id !== peerId);
+
+      if (gameState === 'LOBBY') {
+        broadcastLobby();
+      } else if (players.length < 2) {
+        clearInterval(gameLoop);
+        roundBanner.textContent = 'Not enough players remaining.';
+      }
+    }
+
+    function broadcastLobby() {
+      updateLobbyUI();
+      broadcast({ type: 'LOBBY_UPDATE', players });
+    }
+
+    function broadcast(msg) {
+      Object.values(guestConns).forEach(conn => {
+        if (conn.open) conn.send(msg);
+      });
+    }
+
+    // --- GUEST FLOW ---
+    document.getElementById('join-btn').addEventListener('click', () => {
+      const shortCode = joinIdInput.value.trim();
+      if (!/^\d{6}$/.test(shortCode)) {
+        menuError.textContent = 'Please enter a valid 6-digit Room ID.';
+        return;
+      }
+
+      menuError.textContent = 'Connecting...';
+      isHost = false;
+      peer = new Peer();
+
+      peer.on('open', (id) => {
+        myId = id;
+        hostConn = peer.connect(ROOM_PREFIX + shortCode);
+
+        hostConn.on('open', () => {
+          menuError.textContent = '';
+          hostShareArea.classList.add('hidden');
+          const info = getMyInfo();
+          hostConn.send({ type: 'JOIN_INFO', name: info.name, color: info.color });
+          gameState = 'LOBBY';
+          showScreen('LOBBY');
+        });
+
+        hostConn.on('data', (data) => {
+          if (data.type === 'ERROR') {
+            alert(data.message);
+            leaveAll();
+          } else if (data.type === 'LOBBY_UPDATE') {
+            players = data.players;
+            updateLobbyUI();
+          } else if (data.type === 'GAME_START') {
+            players = data.players;
+            food = data.food;
+            gameState = 'PLAYING';
+            roundBanner.textContent = '';
+            restartBtn.classList.add('hidden');
+            showScreen('GAME');
+            renderGame();
+          } else if (data.type === 'STATE_UPDATE') {
+            players = data.players;
+            food = data.food;
+            renderGame();
+          } else if (data.type === 'ROUND_OVER') {
+            players = data.players;
+            gameState = 'ROUND_OVER';
+            roundBanner.textContent = data.banner;
+            renderGame();
+          }
+        });
+
+        hostConn.on('close', () => {
+          alert('Disconnected from host.');
+          leaveAll();
+        });
+      });
+
+      peer.on('error', (err) => {
+        menuError.textContent = err.type === 'peer-unavailable'
+          ? 'Room not found. Check the 6-digit ID.'
+          : 'Could not join room: ' + err.type;
+      });
+    });
+
+    // --- LOBBY UI (ENABLES START AT >= 2 PLAYERS) ---
+    function updateLobbyUI() {
+      lobbyStatus.textContent = `Players in lobby: ${players.length} / ${MAX_PLAYERS}`;
+
+      playerListEl.innerHTML = players.map(p => `
+        <li>
+          <span>
+            <span class="color-dot" style="background: ${p.color}"></span>
+            ${escapeHtml(p.name)}
+          </span>
+          <span style="color: #888; font-size: 0.85rem;">${p.isHost ? 'Host' : 'Player'}</span>
+        </li>
+      `).join('');
+
+      if (isHost) {
+        startBtn.classList.remove('hidden');
+        if (players.length >= 2) {
+          startBtn.disabled = false;
+          startBtn.textContent = players.length < MAX_PLAYERS
+            ? `Start now (${players.length} players)`
+            : 'Start full game (4 players)';
+        } else {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Waiting for 1+ friend...';
+        }
+      } else {
+        startBtn.classList.add('hidden');
+      }
+    }
+
+    // --- GAME LOGIC (HOST AUTHORITATIVE) ---
+    startBtn.addEventListener('click', startRound);
+    restartBtn.addEventListener('click', startRound);
+
+    function startRound() {
+      if (!isHost || players.length < 2) return;
+
+      players.forEach((p, idx) => {
+        const spawn = SPAWNS[idx % SPAWNS.length];
+        p.alive = true;
+        p.dir = { x: spawn.dx, y: spawn.dy };
+        p.nextDir = { x: spawn.dx, y: spawn.dy };
+        p.body = [
+          { x: spawn.x, y: spawn.y },
+          { x: spawn.x - spawn.dx, y: spawn.y - spawn.dy },
+          { x: spawn.x - spawn.dx * 2, y: spawn.y - spawn.dy * 2 }
+        ];
+      });
+
+      spawnFood();
+      gameState = 'PLAYING';
+      roundBanner.textContent = '';
+      restartBtn.classList.add('hidden');
+      showScreen('GAME');
+
+      broadcast({ type: 'GAME_START', players, food });
+      renderGame();
+
+      clearInterval(gameLoop);
+      gameLoop = setInterval(tick, 130);
+    }
+
+    function tick() {
+      players.forEach(p => {
+        if (!p.alive) return;
+        p.dir = { ...p.nextDir };
+        const head = {
+          x: p.body[0].x + p.dir.x,
+          y: p.body[0].y + p.dir.y
+        };
+        p.body.unshift(head);
+
+        if (head.x === food.x && head.y === food.y) {
+          p.score += 1;
+          spawnFood();
+        } else {
+          p.body.pop();
+        }
+      });
+
+      const occupied = new Map();
+      players.forEach(p => {
+        if (!p.alive) return;
+        p.body.forEach((seg, segIdx) => {
+          const key = `${seg.x},${seg.y}`;
+          if (!occupied.has(key)) occupied.set(key, []);
+          occupied.get(key).push({ playerId: p.id, isHead: segIdx === 0 });
+        });
+      });
+
+      players.forEach(p => {
+        if (!p.alive) return;
+        const head = p.body[0];
+
+        if (head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE) {
+          p.alive = false;
+          return;
+        }
+
+        const hits = occupied.get(`${head.x},${head.y}`) || [];
+        if (hits.length > 1) {
+          p.alive = false;
+        }
+      });
+
+      const alivePlayers = players.filter(p => p.alive);
+      if (alivePlayers.length <= 1) {
+        clearInterval(gameLoop);
+        gameState = 'ROUND_OVER';
+        const banner = alivePlayers.length === 1
+          ? `${alivePlayers[0].name} wins the round!`
+          : 'Draw! Everyone crashed.';
+        roundBanner.textContent = banner;
+        restartBtn.classList.remove('hidden');
+        broadcast({ type: 'ROUND_OVER', players, banner });
+        renderGame();
+        return;
+      }
+
+      broadcast({ type: 'STATE_UPDATE', players, food });
+      renderGame();
+    }
+
+    function spawnFood() {
+      let valid = false;
+      while (!valid) {
+        food = {
+          x: Math.floor(Math.random() * GRID_SIZE),
+          y: Math.floor(Math.random() * GRID_SIZE)
+        };
+        valid = !players.some(p =>
+          p.alive && p.body.some(seg => seg.x === food.x && seg.y === food.y)
+        );
+      }
+    }
+
+    function applyDirection(player, dx, dy) {
+      if (player.dir.x + dx === 0 && player.dir.y + dy === 0) return;
+      player.nextDir = { x: dx, y: dy };
+    }
+
+    // --- CONTROLS ---
+    window.addEventListener('keydown', (e) => {
+      if (gameState !== 'PLAYING') return;
+      let dx = 0, dy = 0;
+
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dy = -1;
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dy = 1;
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dx = -1;
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dx = 1;
+      else return;
+
+      e.preventDefault();
+
+      if (isHost) {
+        const me = players.find(p => p.id === myId);
+        if (me && me.alive) applyDirection(me, dx, dy);
+      } else if (hostConn && hostConn.open) {
+        hostConn.send({ type: 'DIR', dx, dy });
+      }
+    });
+
+    // --- RENDERING ---
+    function renderGame() {
+      const bgColor = document.getElementById('bg-color').value;
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(food.x * TILE_SIZE + 2, food.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+      players.forEach(p => {
+        if (!p.alive) return;
+        p.body.forEach((seg, idx) => {
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = idx === 0 ? 1.0 : 0.8;
+          ctx.fillRect(seg.x * TILE_SIZE + 1, seg.y * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+        });
+        ctx.globalAlpha = 1.0;
+      });
+
+      scoreboardEl.innerHTML = players.map(p => `
+        <div class="score-badge" style="opacity: ${p.alive ? 1 : 0.45}">
+          <span class="color-dot" style="background:${p.color}"></span>
+          <strong>${escapeHtml(p.name)}</strong>: ${p.score} ${p.alive ? '' : '💀'}
+        </div>
+      `).join('');
+    }
+
+    // --- LEAVE / RESET ---
+    document.getElementById('leave-lobby-btn').addEventListener('click', leaveAll);
+    document.getElementById('leave-game-btn').addEventListener('click', leaveAll);
+
+    function leaveAll() {
+      clearInterval(gameLoop);
+      if (peer) {
+        peer.destroy();
+        peer = null;
+      }
+      guestConns = {};
+      hostConn = null;
+      players = [];
+      gameState = 'MENU';
+      menuError.textContent = '';
+      showScreen('MENU');
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+  </script>
 </body>
 </html>
