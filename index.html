@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Online Snake 1.0.6 (2-4 Players)</title>
+  <title>Online Snake 1.0.7 (2-4 Players)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * {
@@ -52,7 +52,7 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       margin: 12px 0;
       flex-wrap: wrap;
     }
@@ -244,11 +244,18 @@
       font-size: 0.8rem;
       margin-top: 8px;
     }
+
+    .color-picker-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.92rem;
+    }
   </style>
 </head>
 <body>
 
-  <div class="version">Online Snake 1.0.6</div>
+  <div class="version">Online Snake 1.0.7</div>
   <h1>ONLINE SNAKE</h1>
 
   <!-- SCREEN 1: MENU & CUSTOMIZATION -->
@@ -258,8 +265,9 @@
     </div>
 
     <div class="row">
-      <label>Snake: <input type="color" id="snake-color" value="#4ade80" /></label>
-      <label>Background: <input type="color" id="bg-color" value="#000000" /></label>
+      <label class="color-picker-group">Snake: <input type="color" id="snake-color" value="#4ade80" /></label>
+      <label class="color-picker-group">Food: <input type="color" id="food-color" value="#ef4444" /></label>
+      <label class="color-picker-group">Background: <input type="color" id="bg-color" value="#000000" /></label>
     </div>
 
     <hr style="border-color: #333; margin: 18px 0;" />
@@ -306,7 +314,7 @@
       <button type="button" id="btn-down" class="dpad-btn" aria-label="Down">&#9660;</button>
     </div>
 
-    <div class="mobile-hint">Speed: 2.5 BPS (1 square per beat) &bull; D-Pad, Swipe, or Arrow/WASD</div>
+    <div class="mobile-hint">Speed: 3.5 BPS (1 square per beat) &bull; D-Pad, Swipe, or Arrow/WASD</div>
     <p id="round-banner" style="font-weight: bold; font-size: 1.1rem; min-height: 24px; margin: 10px 0;"></p>
     <div class="row">
       <button id="restart-btn" class="hidden">Start next round</button>
@@ -320,9 +328,9 @@
     const TILE_SIZE = 20;
     const ROOM_PREFIX = 'online-snake-room-';
 
-    // 2.5 BPS = 2.5 Beats Per Second = 1 square every 400ms
-    const BPS = 2.5;
-    const BEAT_INTERVAL_MS = 1000 / BPS; // 400ms
+    // 3.5 BPS = 3.5 Beats Per Second = 1 square every ~285.71ms
+    const BPS = 3.5;
+    const BEAT_INTERVAL_MS = 1000 / BPS;
 
     // 4 Corner Spawns: [Top-Left, Bottom-Right, Top-Right, Bottom-Left]
     const SPAWNS = [
@@ -340,7 +348,6 @@
     let players = [];
     let food = { x: 12, y: 12 };
     let gameLoop = null;
-    let beatPulse = 0; // 0 to 1 decaying visual pulse synced to each 2.5 BPS step
     let gameState = 'MENU';
 
     const menuScreen = document.getElementById('menu-screen');
@@ -383,23 +390,6 @@
         name: rawName || 'Player',
         color: document.getElementById('snake-color').value
       };
-    }
-
-    // Visual pulse triggered on every 2.5 BPS snake step
-    function triggerBeatPulse() {
-      beatPulse = 1.0;
-      const decayStep = () => {
-        if (gameState !== 'PLAYING' && gameState !== 'ROUND_OVER') return;
-        renderGame();
-        if (beatPulse > 0.02) {
-          beatPulse *= 0.84;
-          requestAnimationFrame(decayStep);
-        } else {
-          beatPulse = 0;
-          renderGame();
-        }
-      };
-      requestAnimationFrame(decayStep);
     }
 
     // --- HOST FLOW WITH 6-DIGIT ROOM ID ---
@@ -588,11 +578,11 @@
             roundBanner.textContent = '';
             restartBtn.classList.add('hidden');
             showScreen('GAME');
-            triggerBeatPulse();
+            renderGame();
           } else if (data.type === 'STATE_UPDATE') {
             players = data.players;
             food = data.food;
-            triggerBeatPulse();
+            renderGame();
           } else if (data.type === 'ROUND_OVER') {
             players = data.players;
             gameState = 'ROUND_OVER';
@@ -649,7 +639,7 @@
       }
     }
 
-    // --- GAME LOGIC: 1 SQUARE EVERY 2.5 BPS (400ms) ---
+    // --- GAME LOGIC: 1 SQUARE EVERY 3.5 BPS (~285.7ms) ---
     startBtn.addEventListener('click', startRound);
     restartBtn.addEventListener('click', startRound);
 
@@ -675,7 +665,7 @@
       showScreen('GAME');
 
       broadcast({ type: 'GAME_START', players, food });
-      triggerBeatPulse();
+      renderGame();
 
       clearInterval(gameLoop);
       gameLoop = setInterval(tick, BEAT_INTERVAL_MS);
@@ -739,7 +729,7 @@
       }
 
       broadcast({ type: 'STATE_UPDATE', players, food });
-      triggerBeatPulse();
+      renderGame();
     }
 
     function spawnFood() {
@@ -835,30 +825,30 @@
       }
     }, { passive: false });
 
-    // --- HELPER: CONTRASTING GRID COLOR FOR ANY BACKGROUND ---
-    function getContrastGridColor(hexColor, alpha) {
+    // --- HELPER: CONTRASTING SOLID GRID COLOR FOR ANY CUSTOM BACKGROUND ---
+    function getContrastGridColor(hexColor) {
       const clean = hexColor.replace('#', '');
       const r = parseInt(clean.substring(0, 2), 16) || 0;
       const g = parseInt(clean.substring(2, 4), 16) || 0;
       const b = parseInt(clean.substring(4, 6), 16) || 0;
       const brightness = (r * 299 + g * 587 + b * 114) / 1000;
       return brightness > 128
-        ? `rgba(0, 0, 0, ${alpha})`
-        : `rgba(255, 255, 255, ${alpha})`;
+        ? 'rgba(0, 0, 0, 0.16)'
+        : 'rgba(255, 255, 255, 0.14)';
     }
 
-    // --- RENDERING WITH GRID & 2.5 BPS STEP PULSE ---
+    // --- RENDERING: SOLID CUSTOM GRID & GLOWING CUSTOM FOOD ---
     function renderGame() {
       const bgColor = document.getElementById('bg-color').value;
+      const foodColor = document.getElementById('food-color').value;
+
+      // 1. Solid Custom Background
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Draw full grid overlay synced to each 2.5 BPS step
-      const baseAlpha = 0.14;
-      const pulseAlpha = baseAlpha + beatPulse * 0.22;
-      ctx.strokeStyle = getContrastGridColor(bgColor, pulseAlpha.toFixed(3));
-      ctx.lineWidth = 1 + beatPulse * 1.1;
-
+      // 2. Steady Solid Grid (No flashing)
+      ctx.strokeStyle = getContrastGridColor(bgColor);
+      ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 1; i < GRID_SIZE; i++) {
         const pos = i * TILE_SIZE;
@@ -869,22 +859,33 @@
       }
       ctx.stroke();
 
-      // Draw Food
-      const foodInset = 2 - beatPulse * 1.0;
-      ctx.fillStyle = '#ef4444';
+      // 3. Glowing Custom-Colored Food
+      ctx.save();
+      ctx.shadowColor = foodColor;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = foodColor;
       ctx.fillRect(
-        food.x * TILE_SIZE + foodInset,
-        food.y * TILE_SIZE + foodInset,
-        TILE_SIZE - foodInset * 2,
-        TILE_SIZE - foodInset * 2
+        food.x * TILE_SIZE + 2,
+        food.y * TILE_SIZE + 2,
+        TILE_SIZE - 4,
+        TILE_SIZE - 4
       );
+      // Second inner pass for stronger neon glow
+      ctx.shadowBlur = 8;
+      ctx.fillRect(
+        food.x * TILE_SIZE + 2,
+        food.y * TILE_SIZE + 2,
+        TILE_SIZE - 4,
+        TILE_SIZE - 4
+      );
+      ctx.restore();
 
-      // Draw Snakes
+      // 4. Draw Snakes
       players.forEach(p => {
         if (!p.alive) return;
         p.body.forEach((seg, idx) => {
           ctx.fillStyle = p.color;
-          ctx.globalAlpha = idx === 0 ? 1.0 : 0.8;
+          ctx.globalAlpha = idx === 0 ? 1.0 : 0.82;
           ctx.fillRect(seg.x * TILE_SIZE + 1, seg.y * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
         });
         ctx.globalAlpha = 1.0;
@@ -905,7 +906,6 @@
 
     function leaveAll() {
       clearInterval(gameLoop);
-      beatPulse = 0;
       if (peer) {
         peer.destroy();
         peer = null;
