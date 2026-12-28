@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Online Snake 1.0.7 (2-4 Players)</title>
+  <title>Online Snake 1.0.9 (2-4 Players)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * {
@@ -108,6 +108,16 @@
       color: #fff;
     }
 
+    /* Subtle Easter egg trigger styling */
+    button.ee-btn {
+      background: #262626;
+      color: #facc15;
+      font-size: 0.9rem;
+      padding: 7px 16px;
+      border: 1px solid #facc15;
+      border-radius: 6px;
+    }
+
     button.kick-btn {
       background-color: #ef4444;
       color: #fff;
@@ -157,10 +167,28 @@
       vertical-align: middle;
     }
 
+    #timer-bar {
+      font-family: monospace;
+      font-size: 1.4rem;
+      font-weight: bold;
+      background: #1e1e1e;
+      border: 1px solid #333;
+      padding: 6px 18px;
+      border-radius: 8px;
+      margin-bottom: 6px;
+      color: #4ade80;
+      letter-spacing: 2px;
+    }
+
+    #timer-bar.low-time {
+      color: #ef4444;
+      border-color: #ef4444;
+    }
+
     canvas {
       border: 3px solid #444;
       border-radius: 6px;
-      margin-top: 10px;
+      margin-top: 8px;
       display: block;
       width: 100%;
       max-width: 500px;
@@ -174,7 +202,7 @@
       justify-content: space-around;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 8px;
+      margin-top: 4px;
       width: 100%;
       max-width: 500px;
     }
@@ -255,7 +283,7 @@
 </head>
 <body>
 
-  <div class="version">Online Snake 1.0.7</div>
+  <div class="version">Online Snake 1.0.9</div>
   <h1>ONLINE SNAKE</h1>
 
   <!-- SCREEN 1: MENU & CUSTOMIZATION -->
@@ -302,7 +330,14 @@
 
   <!-- SCREEN 3: ACTIVE GAME -->
   <div id="game-screen" class="hidden" style="display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 500px;">
+    <div id="timer-bar">01:30</div>
     <div id="scoreboard"></div>
+
+    <!-- Hidden Easter egg action slot (stays completely invisible until unlocked after 10s) -->
+    <div id="ee-slot" class="row hidden" style="margin: 6px 0 2px;">
+      <button type="button" id="ee-action-btn" class="ee-btn">Revenge</button>
+    </div>
+
     <canvas id="game-canvas" width="500" height="500"></canvas>
 
     <!-- 4-Button Directional Control Panel -->
@@ -314,10 +349,9 @@
       <button type="button" id="btn-down" class="dpad-btn" aria-label="Down">&#9660;</button>
     </div>
 
-    <div class="mobile-hint">Speed: 3.5 BPS (1 square per beat) &bull; D-Pad, Swipe, or Arrow/WASD</div>
-    <p id="round-banner" style="font-weight: bold; font-size: 1.1rem; min-height: 24px; margin: 10px 0;"></p>
+    <div class="mobile-hint">Speed: 3.5 BPS &bull; Round: 1:30 &bull; D-Pad, Swipe, or Arrow/WASD</div>
+    <p id="round-banner" style="font-weight: bold; font-size: 1.05rem; min-height: 24px; margin: 10px 0; text-align: center;"></p>
     <div class="row">
-      <button id="restart-btn" class="hidden">Start next round</button>
       <button id="leave-game-btn" class="danger">Leave</button>
     </div>
   </div>
@@ -328,9 +362,15 @@
     const TILE_SIZE = 20;
     const ROOM_PREFIX = 'online-snake-room-';
 
-    // 3.5 BPS = 3.5 Beats Per Second = 1 square every ~285.71ms
+    // 3.5 BPS = 1 square every ~285.71ms
     const BPS = 3.5;
     const BEAT_INTERVAL_MS = 1000 / BPS;
+
+    // Round & Timing Constants
+    const ROUND_DURATION_MS = 90 * 1000;      // 1:30 (90 seconds)
+    const AUTO_RESTART_MS = 7.5 * 1000;       // 7.5 seconds
+    const EE_WAIT_MS = 10 * 1000;             // 10-second silent wait before button appears
+    const SHIELD_DURATION_MS = 2 * 1000;      // 2-second spawn shield
 
     // 4 Corner Spawns: [Top-Left, Bottom-Right, Top-Right, Bottom-Left]
     const SPAWNS = [
@@ -348,6 +388,10 @@
     let players = [];
     let food = { x: 12, y: 12 };
     let gameLoop = null;
+    let countdownLoop = null;
+    let autoRestartTimeout = null;
+    let roundEndTime = 0;
+    let nextRoundStartTime = 0;
     let gameState = 'MENU';
 
     const menuScreen = document.getElementById('menu-screen');
@@ -359,7 +403,9 @@
     const lobbyStatus = document.getElementById('lobby-status');
     const playerListEl = document.getElementById('player-list');
     const startBtn = document.getElementById('start-btn');
-    const restartBtn = document.getElementById('restart-btn');
+    const timerBar = document.getElementById('timer-bar');
+    const eeSlot = document.getElementById('ee-slot');
+    const eeActionBtn = document.getElementById('ee-action-btn');
     const roundBanner = document.getElementById('round-banner');
     const scoreboardEl = document.getElementById('scoreboard');
     const joinIdInput = document.getElementById('join-id-input');
@@ -372,6 +418,18 @@
 
     function generateSixDigitCode() {
       return Math.floor(100000 + Math.random() * 900000).toString();
+    }
+
+    function checkSecretName(name) {
+      const clean = (name || '').trim().toLowerCase();
+      return clean === 'felix' || clean === 'mamma';
+    }
+
+    function formatTimeMMSS(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
     }
 
     function showScreen(screenName) {
@@ -408,6 +466,10 @@
           isHost: true,
           score: 0,
           alive: true,
+          killedByPlayer: false,
+          deathTime: 0,
+          eeUsed: false,
+          shieldUntil: 0,
           body: [],
           dir: { x: 1, y: 0 },
           nextDir: { x: 1, y: 0 }
@@ -467,6 +529,10 @@
           isHost: false,
           score: 0,
           alive: true,
+          killedByPlayer: false,
+          deathTime: 0,
+          eeUsed: false,
+          shieldUntil: 0,
           body: [],
           dir: { x: 1, y: 0 },
           nextDir: { x: 1, y: 0 }
@@ -478,6 +544,8 @@
         if (p && p.alive) {
           applyDirection(p, data.dx, data.dy);
         }
+      } else if (data.type === 'EE_TRIGGER') {
+        triggerSecretRespawn(peerId);
       }
     }
 
@@ -499,14 +567,8 @@
       if (gameState === 'LOBBY') {
         broadcastLobby();
       } else {
-        broadcast({ type: 'STATE_UPDATE', players, food });
+        broadcast({ type: 'STATE_UPDATE', players, food, remainingMs: Math.max(0, roundEndTime - Date.now()) });
         renderGame();
-        if (players.length < 2 && gameState === 'PLAYING') {
-          clearInterval(gameLoop);
-          gameState = 'ROUND_OVER';
-          roundBanner.textContent = 'Not enough players remaining.';
-          restartBtn.classList.remove('hidden');
-        }
       }
     };
 
@@ -519,12 +581,6 @@
         broadcastLobby();
       } else {
         renderGame();
-        if (players.length < 2 && gameState === 'PLAYING') {
-          clearInterval(gameLoop);
-          gameState = 'ROUND_OVER';
-          roundBanner.textContent = 'Not enough players remaining.';
-          restartBtn.classList.remove('hidden');
-        }
       }
     }
 
@@ -575,18 +631,25 @@
             players = data.players;
             food = data.food;
             gameState = 'PLAYING';
+            roundEndTime = Date.now() + (data.remainingMs || ROUND_DURATION_MS);
             roundBanner.textContent = '';
-            restartBtn.classList.add('hidden');
+            eeSlot.classList.add('hidden');
             showScreen('GAME');
+            startClientCountdown();
             renderGame();
           } else if (data.type === 'STATE_UPDATE') {
             players = data.players;
             food = data.food;
+            if (typeof data.remainingMs === 'number') {
+              roundEndTime = Date.now() + data.remainingMs;
+            }
             renderGame();
           } else if (data.type === 'ROUND_OVER') {
             players = data.players;
             gameState = 'ROUND_OVER';
-            roundBanner.textContent = data.banner;
+            nextRoundStartTime = Date.now() + (data.restartInMs || AUTO_RESTART_MS);
+            roundBanner.dataset.baseBanner = data.banner;
+            eeSlot.classList.add('hidden');
             renderGame();
           }
         });
@@ -639,16 +702,124 @@
       }
     }
 
-    // --- GAME LOGIC: 1 SQUARE EVERY 3.5 BPS (~285.7ms) ---
+    // --- COUNTDOWN & STEALTH EASTER EGG CHECK ---
+    function startClientCountdown() {
+      clearInterval(countdownLoop);
+      countdownLoop = setInterval(() => {
+        if (gameState === 'PLAYING') {
+          const remaining = Math.max(0, roundEndTime - Date.now());
+          timerBar.textContent = formatTimeMMSS(remaining);
+          if (remaining <= 15000) {
+            timerBar.classList.add('low-time');
+          } else {
+            timerBar.classList.remove('low-time');
+          }
+          checkEasterEggSlot();
+          // Keep rendering smoothly while any player has an active 2-second shield
+          if (players.some(p => p.alive && p.shieldUntil > Date.now())) {
+            renderGame();
+          }
+        } else if (gameState === 'ROUND_OVER') {
+          timerBar.textContent = '00:00';
+          timerBar.classList.remove('low-time');
+          eeSlot.classList.add('hidden');
+          const secLeft = Math.max(0, (nextRoundStartTime - Date.now()) / 1000).toFixed(1);
+          const base = roundBanner.dataset.baseBanner || 'Round Over!';
+          roundBanner.textContent = `${base} Next round starting in ${secLeft}s...`;
+        }
+      }, 100);
+    }
+
+    // Completely hidden during the 10-second wait; only appears once unlocked and only once per round
+    function checkEasterEggSlot() {
+      const me = players.find(p => p.id === myId);
+      if (
+        !me ||
+        me.alive ||
+        me.eeUsed ||
+        !me.killedByPlayer ||
+        !checkSecretName(me.name) ||
+        gameState !== 'PLAYING'
+      ) {
+        eeSlot.classList.add('hidden');
+        return;
+      }
+
+      const elapsed = Date.now() - me.deathTime;
+      if (elapsed >= EE_WAIT_MS) {
+        eeSlot.classList.remove('hidden');
+      } else {
+        eeSlot.classList.add('hidden');
+      }
+    }
+
+    eeActionBtn.addEventListener('click', () => {
+      if (gameState !== 'PLAYING') return;
+      eeSlot.classList.add('hidden');
+      if (isHost) {
+        triggerSecretRespawn(myId);
+      } else if (hostConn && hostConn.open) {
+        hostConn.send({ type: 'EE_TRIGGER' });
+      }
+    });
+
+    // --- HOST EASTER EGG RESPAWN (ONCE PER ROUND + 2-SECOND SHIELD) ---
+    function triggerSecretRespawn(playerId) {
+      if (!isHost || gameState !== 'PLAYING') return;
+      const idx = players.findIndex(p => p.id === playerId);
+      if (idx === -1) return;
+
+      const p = players[idx];
+      if (p.alive || p.eeUsed || !p.killedByPlayer || !checkSecretName(p.name)) return;
+      if (Date.now() - p.deathTime < EE_WAIT_MS) return;
+
+      // Pick a safe corner away from active snakes
+      let chosenSpawn = SPAWNS[idx % SPAWNS.length];
+      for (const candidate of SPAWNS) {
+        const blocked = players.some(other =>
+          other.alive && other.body.some(seg =>
+            Math.abs(seg.x - candidate.x) <= 3 && Math.abs(seg.y - candidate.y) <= 3
+          )
+        );
+        if (!blocked) {
+          chosenSpawn = candidate;
+          break;
+        }
+      }
+
+      p.alive = true;
+      p.eeUsed = true;
+      p.killedByPlayer = false;
+      p.deathTime = 0;
+      p.shieldUntil = Date.now() + SHIELD_DURATION_MS;
+      p.dir = { x: chosenSpawn.dx, y: chosenSpawn.dy };
+      p.nextDir = { x: chosenSpawn.dx, y: chosenSpawn.dy };
+      p.body = [
+        { x: chosenSpawn.x, y: chosenSpawn.y },
+        { x: chosenSpawn.x - chosenSpawn.dx, y: chosenSpawn.y - chosenSpawn.dy },
+        { x: chosenSpawn.x - chosenSpawn.dx * 2, y: chosenSpawn.y - chosenSpawn.dy * 2 }
+      ];
+
+      const remainingMs = Math.max(0, roundEndTime - Date.now());
+      broadcast({ type: 'STATE_UPDATE', players, food, remainingMs });
+      checkEasterEggSlot();
+      renderGame();
+    }
+
+    // --- GAME LOGIC: 3.5 BPS, 1:30 ROUND TIMER, 7.5s AUTO-RESTART ---
     startBtn.addEventListener('click', startRound);
-    restartBtn.addEventListener('click', startRound);
 
     function startRound() {
-      if (!isHost || players.length < 2) return;
+      if (!isHost) return;
+      clearTimeout(autoRestartTimeout);
 
       players.forEach((p, idx) => {
         const spawn = SPAWNS[idx % SPAWNS.length];
         p.alive = true;
+        p.killedByPlayer = false;
+        p.deathTime = 0;
+        p.eeUsed = false;
+        p.shieldUntil = 0;
         p.dir = { x: spawn.dx, y: spawn.dy };
         p.nextDir = { x: spawn.dx, y: spawn.dy };
         p.body = [
@@ -660,18 +831,57 @@
 
       spawnFood();
       gameState = 'PLAYING';
+      roundEndTime = Date.now() + ROUND_DURATION_MS;
       roundBanner.textContent = '';
-      restartBtn.classList.add('hidden');
+      eeSlot.classList.add('hidden');
       showScreen('GAME');
+      startClientCountdown();
 
-      broadcast({ type: 'GAME_START', players, food });
+      broadcast({ type: 'GAME_START', players, food, remainingMs: ROUND_DURATION_MS });
       renderGame();
 
       clearInterval(gameLoop);
       gameLoop = setInterval(tick, BEAT_INTERVAL_MS);
     }
 
+    function endRoundByTimer() {
+      clearInterval(gameLoop);
+      gameState = 'ROUND_OVER';
+      nextRoundStartTime = Date.now() + AUTO_RESTART_MS;
+
+      let banner = 'Time is up!';
+      if (players.length > 0) {
+        const topScore = Math.max(...players.map(p => p.score));
+        const leaders = players.filter(p => p.score === topScore);
+        if (leaders.length === 1) {
+          banner = `Time's up! ${leaders[0].name} wins with ${topScore} pts!`;
+        } else {
+          banner = `Time's up! Tie between ${leaders.map(l => l.name).join(' & ')} (${topScore} pts)!`;
+        }
+      }
+
+      roundBanner.dataset.baseBanner = banner;
+      eeSlot.classList.add('hidden');
+      broadcast({ type: 'ROUND_OVER', players, banner, restartInMs: AUTO_RESTART_MS });
+      renderGame();
+
+      clearTimeout(autoRestartTimeout);
+      autoRestartTimeout = setTimeout(() => {
+        if (gameState === 'ROUND_OVER' && isHost) {
+          startRound();
+        }
+      }, AUTO_RESTART_MS);
+    }
+
     function tick() {
+      const now = Date.now();
+      const remainingMs = roundEndTime - now;
+      if (remainingMs <= 0) {
+        endRoundByTimer();
+        return;
+      }
+
+      // Move all alive snakes
       players.forEach(p => {
         if (!p.alive) return;
         p.dir = { ...p.nextDir };
@@ -689,6 +899,7 @@
         }
       });
 
+      // Map occupied grid cells
       const occupied = new Map();
       players.forEach(p => {
         if (!p.alive) return;
@@ -702,33 +913,30 @@
       players.forEach(p => {
         if (!p.alive) return;
         const head = p.body[0];
+        const hasShield = p.shieldUntil > now;
 
+        // 1. Wall collision (always eliminates, no Easter egg trigger)
         if (head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE) {
           p.alive = false;
+          p.killedByPlayer = false;
+          p.deathTime = now;
           return;
         }
 
-        const hits = occupied.get(`${head.x},${head.y}`) || [];
-        if (hits.length > 1) {
-          p.alive = false;
+        // 2. Snake collision (2-second spawn shield protects from snake collisions)
+        if (!hasShield) {
+          const hits = occupied.get(`${head.x},${head.y}`) || [];
+          if (hits.length > 1) {
+            const hitOtherPlayer = hits.some(h => h.playerId !== p.id);
+            p.alive = false;
+            p.killedByPlayer = hitOtherPlayer;
+            p.deathTime = now;
+          }
         }
       });
 
-      const alivePlayers = players.filter(p => p.alive);
-      if (alivePlayers.length <= 1) {
-        clearInterval(gameLoop);
-        gameState = 'ROUND_OVER';
-        const banner = alivePlayers.length === 1
-          ? `${alivePlayers[0].name} wins the round!`
-          : 'Draw! Everyone crashed.';
-        roundBanner.textContent = banner;
-        restartBtn.classList.remove('hidden');
-        broadcast({ type: 'ROUND_OVER', players, banner });
-        renderGame();
-        return;
-      }
-
-      broadcast({ type: 'STATE_UPDATE', players, food });
+      broadcast({ type: 'STATE_UPDATE', players, food, remainingMs: Math.max(0, roundEndTime - Date.now()) });
+      checkEasterEggSlot();
       renderGame();
     }
 
@@ -825,7 +1033,7 @@
       }
     }, { passive: false });
 
-    // --- HELPER: CONTRASTING SOLID GRID COLOR FOR ANY CUSTOM BACKGROUND ---
+    // --- HELPER: CONTRASTING SOLID GRID COLOR ---
     function getContrastGridColor(hexColor) {
       const clean = hexColor.replace('#', '');
       const r = parseInt(clean.substring(0, 2), 16) || 0;
@@ -837,16 +1045,15 @@
         : 'rgba(255, 255, 255, 0.14)';
     }
 
-    // --- RENDERING: SOLID CUSTOM GRID & GLOWING CUSTOM FOOD ---
+    // --- RENDERING: SOLID CUSTOM GRID, GLOWING FOOD, & 2s SPAWN SHIELD ---
     function renderGame() {
+      const now = Date.now();
       const bgColor = document.getElementById('bg-color').value;
       const foodColor = document.getElementById('food-color').value;
 
-      // 1. Solid Custom Background
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 2. Steady Solid Grid (No flashing)
       ctx.strokeStyle = getContrastGridColor(bgColor);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -859,7 +1066,6 @@
       }
       ctx.stroke();
 
-      // 3. Glowing Custom-Colored Food
       ctx.save();
       ctx.shadowColor = foodColor;
       ctx.shadowBlur = 16;
@@ -870,7 +1076,6 @@
         TILE_SIZE - 4,
         TILE_SIZE - 4
       );
-      // Second inner pass for stronger neon glow
       ctx.shadowBlur = 8;
       ctx.fillRect(
         food.x * TILE_SIZE + 2,
@@ -880,15 +1085,31 @@
       );
       ctx.restore();
 
-      // 4. Draw Snakes
       players.forEach(p => {
         if (!p.alive) return;
+        const shielded = p.shieldUntil > now;
+
+        ctx.save();
+        if (shielded) {
+          ctx.shadowColor = '#facc15';
+          ctx.shadowBlur = 14;
+        }
+
         p.body.forEach((seg, idx) => {
           ctx.fillStyle = p.color;
-          ctx.globalAlpha = idx === 0 ? 1.0 : 0.82;
+          ctx.globalAlpha = shielded
+            ? (Math.floor(now / 120) % 2 === 0 ? 0.95 : 0.55)
+            : (idx === 0 ? 1.0 : 0.82);
+
           ctx.fillRect(seg.x * TILE_SIZE + 1, seg.y * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+
+          if (shielded) {
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(seg.x * TILE_SIZE + 1, seg.y * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+          }
         });
-        ctx.globalAlpha = 1.0;
+        ctx.restore();
       });
 
       scoreboardEl.innerHTML = players.map(p => `
@@ -906,6 +1127,8 @@
 
     function leaveAll() {
       clearInterval(gameLoop);
+      clearInterval(countdownLoop);
+      clearTimeout(autoRestartTimeout);
       if (peer) {
         peer.destroy();
         peer = null;
@@ -915,6 +1138,7 @@
       players = [];
       gameState = 'MENU';
       menuError.textContent = '';
+      eeSlot.classList.add('hidden');
       showScreen('MENU');
     }
 
