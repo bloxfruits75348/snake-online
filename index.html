@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Online Snake 1.0.3 (2-4 Players)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Online Snake 1.0.4 (2-4 Players)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * {
@@ -18,7 +18,8 @@
       flex-direction: column;
       align-items: center;
       margin: 0;
-      padding: 20px;
+      padding: 16px;
+      overscroll-behavior: none;
     }
 
     h1 {
@@ -30,7 +31,7 @@
     .version {
       color: #888;
       font-size: 0.85rem;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
 
     .card {
@@ -105,6 +106,15 @@
       color: #fff;
     }
 
+    button.kick-btn {
+      background-color: #ef4444;
+      color: #fff;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      border-radius: 4px;
+      margin-left: 8px;
+    }
+
     #room-code-box {
       background: #2a2a2a;
       padding: 12px;
@@ -150,30 +160,43 @@
       border-radius: 6px;
       margin-top: 10px;
       display: block;
+      width: 100%;
+      max-width: 500px;
+      height: auto;
+      aspect-ratio: 1 / 1;
+      touch-action: none;
     }
 
     #scoreboard {
       display: flex;
       justify-content: space-around;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 10px;
+      gap: 8px;
+      margin-top: 8px;
       width: 100%;
       max-width: 500px;
     }
 
     .score-badge {
       background: #1e1e1e;
-      padding: 6px 12px;
+      padding: 6px 10px;
       border-radius: 6px;
       border: 1px solid #333;
       font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+    }
+
+    .mobile-hint {
+      color: #888;
+      font-size: 0.8rem;
+      margin-top: 6px;
     }
   </style>
 </head>
 <body>
 
-  <div class="version">Online Snake 1.0.3</div>
+  <div class="version">Online Snake 1.0.4</div>
   <h1>ONLINE SNAKE</h1>
 
   <!-- SCREEN 1: MENU & CUSTOMIZATION -->
@@ -218,9 +241,10 @@
   </div>
 
   <!-- SCREEN 3: ACTIVE GAME -->
-  <div id="game-screen" class="hidden" style="display: flex; flex-direction: column; align-items: center;">
+  <div id="game-screen" class="hidden" style="display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 500px;">
     <div id="scoreboard"></div>
     <canvas id="game-canvas" width="500" height="500"></canvas>
+    <div class="mobile-hint">Desktop: Arrow Keys / WASD &bull; Mobile: Swipe or Tap board direction</div>
     <p id="round-banner" style="font-weight: bold; font-size: 1.1rem; min-height: 24px; margin: 10px 0;"></p>
     <div class="row">
       <button id="restart-btn" class="hidden">Start next round</button>
@@ -268,7 +292,6 @@
     const canvas = document.getElementById('game-canvas');
     const ctx = canvas.getContext('2d');
 
-    // Keep join input strictly 6 digits
     joinIdInput.addEventListener('input', () => {
       joinIdInput.value = joinIdInput.value.replace(/\D/g, '').slice(0, 6);
     });
@@ -384,15 +407,50 @@
       }
     }
 
+    // --- HOST KICK PLAYER ---
+    window.kickPlayer = function(targetPeerId) {
+      if (!isHost || targetPeerId === myId) return;
+
+      const conn = guestConns[targetPeerId];
+      if (conn && conn.open) {
+        conn.send({ type: 'KICKED', message: 'You were kicked by the host.' });
+        setTimeout(() => {
+          if (conn.open) conn.close();
+        }, 150);
+      }
+
+      delete guestConns[targetPeerId];
+      players = players.filter(p => p.id !== targetPeerId);
+
+      if (gameState === 'LOBBY') {
+        broadcastLobby();
+      } else {
+        broadcast({ type: 'STATE_UPDATE', players, food });
+        renderGame();
+        if (players.length < 2 && gameState === 'PLAYING') {
+          clearInterval(gameLoop);
+          gameState = 'ROUND_OVER';
+          roundBanner.textContent = 'Not enough players remaining.';
+          restartBtn.classList.remove('hidden');
+        }
+      }
+    };
+
     function handleGuestDisconnect(peerId) {
+      if (!guestConns[peerId] && !players.some(p => p.id === peerId)) return;
       delete guestConns[peerId];
       players = players.filter(p => p.id !== peerId);
 
       if (gameState === 'LOBBY') {
         broadcastLobby();
-      } else if (players.length < 2) {
-        clearInterval(gameLoop);
-        roundBanner.textContent = 'Not enough players remaining.';
+      } else {
+        renderGame();
+        if (players.length < 2 && gameState === 'PLAYING') {
+          clearInterval(gameLoop);
+          gameState = 'ROUND_OVER';
+          roundBanner.textContent = 'Not enough players remaining.';
+          restartBtn.classList.remove('hidden');
+        }
       }
     }
 
@@ -433,7 +491,7 @@
         });
 
         hostConn.on('data', (data) => {
-          if (data.type === 'ERROR') {
+          if (data.type === 'ERROR' || data.type === 'KICKED') {
             alert(data.message);
             leaveAll();
           } else if (data.type === 'LOBBY_UPDATE') {
@@ -460,8 +518,10 @@
         });
 
         hostConn.on('close', () => {
-          alert('Disconnected from host.');
-          leaveAll();
+          if (gameState !== 'MENU') {
+            alert('Disconnected from host.');
+            leaveAll();
+          }
         });
       });
 
@@ -472,7 +532,7 @@
       });
     });
 
-    // --- LOBBY UI (ENABLES START AT >= 2 PLAYERS) ---
+    // --- LOBBY UI ---
     function updateLobbyUI() {
       lobbyStatus.textContent = `Players in lobby: ${players.length} / ${MAX_PLAYERS}`;
 
@@ -482,7 +542,10 @@
             <span class="color-dot" style="background: ${p.color}"></span>
             ${escapeHtml(p.name)}
           </span>
-          <span style="color: #888; font-size: 0.85rem;">${p.isHost ? 'Host' : 'Player'}</span>
+          <span>
+            <span style="color: #888; font-size: 0.85rem;">${p.isHost ? 'Host' : 'Player'}</span>
+            ${(isHost && !p.isHost) ? `<button class="kick-btn" onclick="kickPlayer('${p.id}')">Kick</button>` : ''}
+          </span>
         </li>
       `).join('');
 
@@ -613,7 +676,17 @@
       player.nextDir = { x: dx, y: dy };
     }
 
-    // --- CONTROLS ---
+    function sendMyDirection(dx, dy) {
+      if (gameState !== 'PLAYING') return;
+      if (isHost) {
+        const me = players.find(p => p.id === myId);
+        if (me && me.alive) applyDirection(me, dx, dy);
+      } else if (hostConn && hostConn.open) {
+        hostConn.send({ type: 'DIR', dx, dy });
+      }
+    }
+
+    // --- DESKTOP KEYBOARD CONTROLS ---
     window.addEventListener('keydown', (e) => {
       if (gameState !== 'PLAYING') return;
       let dx = 0, dy = 0;
@@ -625,14 +698,62 @@
       else return;
 
       e.preventDefault();
-
-      if (isHost) {
-        const me = players.find(p => p.id === myId);
-        if (me && me.alive) applyDirection(me, dx, dy);
-      } else if (hostConn && hostConn.open) {
-        hostConn.send({ type: 'DIR', dx, dy });
-      }
+      sendMyDirection(dx, dy);
     });
+
+    // --- MOBILE TOUCH (SWIPE & TAP) CONTROLS ---
+    let touchStartX = 0;
+    let touchStartY = 0;
+    const SWIPE_THRESHOLD = 20;
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (gameState !== 'PLAYING') return;
+      e.preventDefault();
+      const touch = e.touches[0];
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (gameState !== 'PLAYING') return;
+      e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+      if (gameState !== 'PLAYING') return;
+      e.preventDefault();
+      const touch = e.changedTouches[0];
+      const deltaX = touch.clientX - touchStartX;
+      const deltaY = touch.clientY - touchStartY;
+
+      // 1. Swipe gesture if finger moved past threshold
+      if (Math.abs(deltaX) > SWIPE_THRESHOLD || Math.abs(deltaY) > SWIPE_THRESHOLD) {
+        if (Math.abs(deltaX) > Math.abs(deltaY)) {
+          sendMyDirection(deltaX > 0 ? 1 : -1, 0);
+        } else {
+          sendMyDirection(0, deltaY > 0 ? 1 : -1);
+        }
+        return;
+      }
+
+      // 2. Tap gesture: move toward tapped quadrant/direction relative to snake head (or board center)
+      const rect = canvas.getBoundingClientRect();
+      const tapGridX = ((touch.clientX - rect.left) / rect.width) * GRID_SIZE;
+      const tapGridY = ((touch.clientY - rect.top) / rect.height) * GRID_SIZE;
+
+      const me = players.find(p => p.id === myId);
+      const refX = (me && me.alive && me.body.length > 0) ? me.body[0].x + 0.5 : GRID_SIZE / 2;
+      const refY = (me && me.alive && me.body.length > 0) ? me.body[0].y + 0.5 : GRID_SIZE / 2;
+
+      const diffX = tapGridX - refX;
+      const diffY = tapGridY - refY;
+
+      if (Math.abs(diffX) > Math.abs(diffY)) {
+        sendMyDirection(diffX > 0 ? 1 : -1, 0);
+      } else {
+        sendMyDirection(0, diffY > 0 ? 1 : -1);
+      }
+    }, { passive: false });
 
     // --- RENDERING ---
     function renderGame() {
@@ -657,6 +778,7 @@
         <div class="score-badge" style="opacity: ${p.alive ? 1 : 0.45}">
           <span class="color-dot" style="background:${p.color}"></span>
           <strong>${escapeHtml(p.name)}</strong>: ${p.score} ${p.alive ? '' : '💀'}
+          ${(isHost && !p.isHost) ? `<button class="kick-btn" onclick="kickPlayer('${p.id}')" title="Kick player">✕</button>` : ''}
         </div>
       `).join('');
     }
